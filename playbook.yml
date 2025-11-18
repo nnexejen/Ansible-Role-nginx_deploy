@@ -1,0 +1,8 @@
+---
+- name: Deploy nginx with proxy configuration
+  hosts: webservers
+  become: yes
+  gather_facts: yes
+
+  roles:
+    - nginx_deploy

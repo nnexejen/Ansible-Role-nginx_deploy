@@ -1,0 +1,57 @@
+---
+- name: Ensure backup directory exists
+  ansible.builtin.file:
+    path: "{{ nginx_backup_dir }}"
+    state: directory
+    mode: '0755'
+
+- name: Check if current config exists
+  ansible.builtin.stat:
+    path: "{{ nginx_config_path }}"
+  register: current_config
+
+- name: Backup current config if exists
+  ansible.builtin.copy:
+    src: "{{ nginx_config_path }}"
+    dest: "{{ nginx_backup_dir }}/nginx.conf.backup"
+    remote_src: yes
+    mode: '0644'
+    backup: yes
+  when: current_config.stat.exists
+
+- name: Create timestamped backup if config changed
+  ansible.builtin.command:
+    cmd: cp "{{ nginx_backup_dir }}/nginx.conf.backup" "{{ nginx_backup_dir }}/nginx.conf.{{ ansible_date_time.epoch }}"
+  when: current_config.stat.exists
+
+- name: Purge old backups (older than {{ nginx_backup_max_age_days }} days)
+  ansible.builtin.find:
+    paths: "{{ nginx_backup_dir }}"
+    patterns: "nginx.conf.*"
+    age: "{{ nginx_backup_max_age_days }}d"
+    age_stamp: mtime
+  register: old_backups
+
+- name: Remove old backups
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ old_backups.files }}"
+  when: old_backups.files | length > 0
+
+- name: Install nginx package
+  ansible.builtin.package:
+    name: nginx
+    state: present
+
+- name: Deploy nginx config from template
+  ansible.builtin.template:
+    src: nginx-site.conf.j2
+    dest: "{{ nginx_config_path }}"
+    owner: root
+    group: root
+    mode: '0644'
+    backup: yes
+  notify:
+    - Test nginx configuration
+    - Reload nginx
